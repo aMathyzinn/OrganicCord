@@ -198,7 +198,7 @@ interface DiscordStore {
   fetchPinnedMessages: (accountId: string, channelId: string) => Promise<void>;
   pinMessage: (accountId: string, channelId: string, messageId: string) => Promise<void>;
   unpinMessage: (accountId: string, channelId: string, messageId: string) => Promise<void>;
-  sendMessage: (accountId: string, channelId: string, content: string, replyTo?: string) => Promise<void>;
+  sendMessage: (accountId: string, channelId: string, content: string, replyTo?: string, stickerIds?: string[]) => Promise<void>;
   editMessage: (accountId: string, channelId: string, messageId: string, content: string) => Promise<void>;
   deleteMessage: (accountId: string, channelId: string, messageId: string) => Promise<void>;
   sendMessageWithAttachment: (
@@ -208,7 +208,8 @@ interface DiscordStore {
     replyTo: string | undefined,
     fileName: string,
     fileHandle?: string,
-    fileData?: Uint8Array
+    fileData?: Uint8Array,
+    stickerIds?: string[]
   ) => Promise<void>;
   sendVoiceMessage: (
     accountId: string,
@@ -821,7 +822,7 @@ export const useDiscordStore = create<DiscordStore>()(
       }
     },
 
-    sendMessage: async (accountId, channelId, content, replyTo) => {
+    sendMessage: async (accountId, channelId, content, replyTo, stickerIds) => {
       // Client-side rate limit guard — prevents spam before hitting Discord's API
       const rateError = checkMessageSendLimit(channelId);
       if (rateError) {
@@ -845,11 +846,11 @@ export const useDiscordStore = create<DiscordStore>()(
           type: 0,
         };
         get().prependMessage(accountId, channelId, clydeMsg);
-        return;
+        throw new Error(rateError);
       }
 
       try {
-        const message = await api.sendMessage(accountId, channelId, content, replyTo);
+        const message = await api.sendMessage(accountId, channelId, content, replyTo, stickerIds);
         get().prependMessage(accountId, channelId, message);
       } catch (err: unknown) {
         console.error("Erro ao enviar mensagem:", err);
@@ -916,7 +917,7 @@ export const useDiscordStore = create<DiscordStore>()(
       }
     },
 
-    sendMessageWithAttachment: async (accountId, channelId, content, replyTo, fileName, fileHandle, fileData) => {
+    sendMessageWithAttachment: async (accountId, channelId, content, replyTo, fileName, fileHandle, fileData, stickerIds) => {
       const message = await api.sendMessageWithAttachment(
         accountId,
         channelId,
@@ -924,7 +925,8 @@ export const useDiscordStore = create<DiscordStore>()(
         replyTo,
         fileName,
         fileHandle,
-        fileData
+        fileData,
+        stickerIds
       );
       get().prependMessage(accountId, channelId, message);
     },

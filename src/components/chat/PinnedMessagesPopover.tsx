@@ -1,3 +1,4 @@
+import { messageSummary } from "@/lib/richMessages";
 import { useShallow } from "zustand/react/shallow";
 import { accountCacheKey } from "@/lib/messageCache";
 import { useState, useEffect } from "react";
@@ -122,7 +123,7 @@ export function PinnedMessagesPopover({ channels }: { channels?: DiscordChannel[
                     </button>
                   </div>
                   <div style={{ fontSize: 14, color: "var(--text-normal)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                    <MessageContent content={msg.content} channels={channels || []} />
+                    <MessageContent content={messageSummary(msg)} channels={channels || []} />
                   </div>
                 </div>
               ))

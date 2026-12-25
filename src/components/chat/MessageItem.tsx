@@ -1,3 +1,5 @@
+import { isComponentsV2, messageStickers, messageSummary, messageText } from "@/lib/richMessages";
+import { StickerRenderer } from "./StickerRenderer";
 import { useMessageAudioStore } from "@/stores/messageAudioStore";
 import { memo } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -282,7 +284,7 @@ export const MessageItem = memo(function MessageItem({ message, isGrouped, isOwn
                 }}>save</span>
               </div>
             </div>
-          ) : message.content ? (
+          ) : !isComponentsV2(message) && message.content ? (
             <MessageContent content={message.content} channels={channels} />
           ) : message.type === 3 ? (
             <span style={{ fontSize: 15, fontWeight: 500 }}>
@@ -350,7 +352,7 @@ export const MessageItem = memo(function MessageItem({ message, isGrouped, isOwn
                 </div>
               );
             })()
-          ) : (message.embeds && message.embeds.length > 0) || message.poll || (message.components && message.components.length > 0) || (message.attachments && message.attachments.length > 0) ? null : (
+          ) : messageStickers(message).length > 0 || (message.embeds && message.embeds.length > 0) || message.poll || (message.components && message.components.length > 0) || (message.attachments && message.attachments.length > 0) ? null : (
             <em style={{ fontSize: 14, color: "var(--text-muted)" }}>
               [mensagem vazia]
             </em>
@@ -361,7 +363,7 @@ export const MessageItem = memo(function MessageItem({ message, isGrouped, isOwn
         {message.poll && <PollRenderer poll={message.poll} />}
 
         {/* Anexos */}
-        {message.attachments.length > 0 && (
+        {!isComponentsV2(message) && message.attachments.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <AttachmentList attachments={message.attachments} flags={message.flags} />
             {(!message.content || message.content.trim().length === 0) && (
@@ -371,6 +373,8 @@ export const MessageItem = memo(function MessageItem({ message, isGrouped, isOwn
             )}
           </div>
         )}
+
+        <StickerRenderer message={message} />
 
         {/* Embeds de bot */}
         {message.embeds && message.embeds.length > 0 && (
@@ -485,10 +489,12 @@ export const MessageItem = memo(function MessageItem({ message, isGrouped, isOwn
           x={contextMenu.x}
           y={contextMenu.y}
           messageId={message.id}
-          content={message.content || ""}
+          content={messageText(message)}
           isOwn={!!isOwn}
+          authorId={author.id}
           onReply={onReply}
-          onEdit={() => {
+          onReact={() => setReactionPickerOpen(true)}
+          onEdit={isComponentsV2(message) ? undefined : () => {
             setIsEditing(true);
             setEditValue(message.content || "");
           }}
@@ -535,9 +541,7 @@ function ReplyPreview({ message, channels }: { message: DiscordMessage; channels
           maxWidth: 300,
         }}
       >
-        {message.content ? (
-          <MessageContent content={message.content} channels={channels} />
-        ) : "[anexo]"}
+        <MessageContent content={messageSummary(message)} channels={channels} />
       </span>
     </div>
   );

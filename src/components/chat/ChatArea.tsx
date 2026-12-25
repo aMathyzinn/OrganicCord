@@ -133,7 +133,7 @@ export function ChatArea({ channelId, accountId }: Props) {
     setSearchQuery(null); // Reset search when channel changes
   }, [channelId]);
 
-  const handleSend = useCallback(async (content: string, attachment?: AttachmentData) => {
+  const handleSend = useCallback(async (content: string, attachment?: AttachmentData, stickerIds?: string[]) => {
     if (!accountId || !channelId) return;
     const finalAttachment = attachment ?? pendingAttachment;
     try {
@@ -148,7 +148,8 @@ export function ChatArea({ channelId, accountId }: Props) {
             replyingTo?.id,
             finalAttachment.file.name,
             undefined,
-            data
+            data,
+            stickerIds
           );
         } else if (finalAttachment.type === "handle") {
           await useDiscordStore.getState().sendMessageWithAttachment(
@@ -158,16 +159,19 @@ export function ChatArea({ channelId, accountId }: Props) {
             replyingTo?.id,
             finalAttachment.name,
             finalAttachment.handle,
-            undefined
+            undefined,
+            stickerIds
           );
         }
       } else {
-        await sendMessage(accountId, channelId, content, replyingTo?.id);
+        await sendMessage(accountId, channelId, content, replyingTo?.id, stickerIds);
       }
       setReplyingTo(null);
       setPendingAttachment(null);
     } catch (e) {
       console.error("Failed to send message:", e);
+      toast.error("Não foi possível enviar a mensagem. Tente novamente.");
+      throw e;
     }
   }, [accountId, channelId, replyingTo, sendMessage, pendingAttachment]);
 
@@ -358,6 +362,7 @@ export function ChatArea({ channelId, accountId }: Props) {
                 accountColor={account?.color}
                 externalAttachment={pendingAttachment}
                 canAttach={canUpload}
+                canUseExternalStickers={perms.canUseExternalStickers}
               />
             );
           })()}

@@ -34,15 +34,17 @@ export function VoicePanel() {
     setScreenShareViewOpen,
     speakingUsers,
     voiceParticipants,
-  } = useVoiceStore(useShallow((s) => ({ isConnected: s.isConnected, isConnecting: s.isConnecting, connectionStage: s.connectionStage, channelId: s.channelId, guildId: s.guildId, accountId: s.accountId, leaveCall: s.leaveCall, isMuted: s.isMuted, isDeafened: s.isDeafened, toggleMute: s.toggleMute, toggleDeafen: s.toggleDeafen, activeOutputDeviceName: s.activeOutputDeviceName, outputStatus: s.outputStatus, outputFallback: s.outputFallback, outputError: s.outputError, screenShareStatus: s.screenShareStatus, screenShareStage: s.screenShareStage, screenShareError: s.screenShareError, stopScreenShare: s.stopScreenShare, screenShareViewOpen: s.screenShareViewOpen, setScreenShareViewOpen: s.setScreenShareViewOpen, speakingUsers: s.speakingUsers, voiceParticipants: s.voiceParticipants })));
+    callDirection,
+  } = useVoiceStore(useShallow((s) => ({ isConnected: s.isConnected, isConnecting: s.isConnecting, connectionStage: s.connectionStage, channelId: s.channelId, guildId: s.guildId, accountId: s.accountId, leaveCall: s.leaveCall, isMuted: s.isMuted, isDeafened: s.isDeafened, toggleMute: s.toggleMute, toggleDeafen: s.toggleDeafen, activeOutputDeviceName: s.activeOutputDeviceName, outputStatus: s.outputStatus, outputFallback: s.outputFallback, outputError: s.outputError, screenShareStatus: s.screenShareStatus, screenShareStage: s.screenShareStage, screenShareError: s.screenShareError, stopScreenShare: s.stopScreenShare, screenShareViewOpen: s.screenShareViewOpen, setScreenShareViewOpen: s.setScreenShareViewOpen, speakingUsers: s.speakingUsers, voiceParticipants: s.voiceParticipants, callDirection: s.callDirection })));
   
   const cachedChannels = useDiscordStore((s) => accountId && guildId ? s.cache.channels[accountId]?.[guildId] : undefined);
   const [channelName, setChannelName] = useState("Voz Conectada");
   const [showPopover, setShowPopover] = useState(false);
 
   const shareInProgress = screenShareStatus !== "idle" && screenShareStatus !== "error";
-  const isDmCalling = !guildId && isConnected && voiceParticipants.size <= 1;
-  const isWaiting = isConnecting || isDmCalling;
+  const isDmCalling = guildId == null && callDirection === "outgoing" && isConnected && voiceParticipants.size <= 1;
+  const isDmAnswering = guildId == null && callDirection === "incoming" && isConnected && voiceParticipants.size <= 1;
+  const isWaiting = isConnecting || isDmCalling || isDmAnswering;
 
   useEffect(() => {
     if (channelId && accountId) {
@@ -126,7 +128,7 @@ export function VoicePanel() {
                 gap: 6,
               }}
             >
-              <span>{isConnecting ? (connectionStage || "Conectando RTC...") : isDmCalling ? "Chamando..." : "Voz conectada"}</span>
+              <span>{isConnecting ? (connectionStage || "Conectando RTC...") : isDmCalling ? "Chamando..." : isDmAnswering ? "Entrando na chamada..." : "Voz conectada"}</span>
               {speakingUsers.size > 0 && (
                 <span
                   style={{

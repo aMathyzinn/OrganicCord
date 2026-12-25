@@ -1,3 +1,4 @@
+import { messageSummary } from "@/lib/richMessages";
 import { useEffect, useState } from "react";
 import { Search, X, Loader2 } from "lucide-react";
 import * as api from "@/lib/tauri";
@@ -190,7 +191,7 @@ export function SearchResultsSidebar({ accountId, guildId, channelId, query, onC
                       </span>
                     </div>
                     <div style={{ fontSize: 14, color: "var(--text-normal)", wordBreak: "break-word" }}>
-                      <MessageContent content={msg.content} highlightQuery={query} />
+                      <MessageContent content={messageSummary(msg)} highlightQuery={query} />
                       {msg.embeds && msg.embeds.length > 0 && (
                         <EmbedRenderer embeds={msg.embeds} />
                       )}

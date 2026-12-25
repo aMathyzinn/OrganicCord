@@ -75,6 +75,9 @@ pub struct DiscordMessage {
     pub referenced_message: Option<Box<DiscordMessage>>,
     pub poll: Option<serde_json::Value>,
     pub components: Option<Vec<serde_json::Value>>,
+    pub sticker_items: Option<Vec<serde_json::Value>>,
+    pub stickers: Option<Vec<serde_json::Value>>,
+    pub application_id: Option<String>,
     #[serde(rename = "type")]
     pub msg_type: Option<u8>,
     pub call: Option<serde_json::Value>,
@@ -604,13 +607,18 @@ pub async fn send_message(
     channel_id: String,
     content: String,
     reply_to: Option<String>,
+    sticker_ids: Option<Vec<String>>,
     rl: State<'_, RateLimiter>,
     app: tauri::AppHandle,
 ) -> Result<DiscordMessage, String> {
     let token = get_token(&account_id, &app)?;
     let client = discord_client(&token)?;
 
+    let ids = sticker_ids.unwrap_or_default();
+    super::stickers::validate_sticker_ids(&ids)?;
+    if content.trim().is_empty() && ids.is_empty() { return Err("A mensagem está vazia.".into()); }
     let mut body = serde_json::json!({ "content": content });
+    if !ids.is_empty() { body["sticker_ids"] = serde_json::json!(ids); }
     if let Some(ref_id) = reply_to {
         body["message_reference"] = serde_json::json!({ "message_id": ref_id });
     }
@@ -631,6 +639,7 @@ pub async fn send_message_with_attachment(
     channel_id: String,
     content: String,
     reply_to: Option<String>,
+    sticker_ids: Option<Vec<String>>,
     file_name: String,
     file_handle: Option<String>,
     file_data: Option<Vec<u8>>,
@@ -638,6 +647,8 @@ pub async fn send_message_with_attachment(
     rl: State<'_, RateLimiter>,
     app: tauri::AppHandle,
 ) -> Result<DiscordMessage, String> {
+    let ids = sticker_ids.unwrap_or_default();
+    super::stickers::validate_sticker_ids(&ids)?;
     let token = get_token(&account_id, &app)?;
     let client = discord_client(&token)?;
 
@@ -701,6 +712,7 @@ pub async fn send_message_with_attachment(
     let mut form = reqwest::multipart::Form::new().part("files[0]", part);
 
     let mut payload = serde_json::json!({ "content": content });
+    if !ids.is_empty() { payload["sticker_ids"] = serde_json::json!(ids); }
     if let Some(ref_id) = reply_to {
         payload["message_reference"] = serde_json::json!({ "message_id": ref_id });
     }
@@ -734,6 +746,7 @@ struct BinaryMessageMetadata {
     content: Option<String>,
     reply_to: Option<String>,
     file_name: Option<String>,
+    sticker_ids: Option<Vec<String>>,
     duration_secs: Option<f64>,
     waveform: Option<String>,
 }
@@ -760,7 +773,7 @@ pub async fn send_attachment_bytes(
 ) -> Result<DiscordMessage, String> {
     let (metadata, bytes) = binary_message(&request)?;
     send_message_with_attachment(metadata.account_id, metadata.channel_id,
-        metadata.content.unwrap_or_default(), metadata.reply_to,
+        metadata.content.unwrap_or_default(), metadata.reply_to, metadata.sticker_ids,
         metadata.file_name.ok_or("Nome do arquivo ausente")?, None, Some(bytes), attachments, rl, app).await
 }
 
@@ -1317,6 +1330,7 @@ pub async fn send_interaction(
     custom_id: String,
     component_type: u8,
     values: Option<Vec<String>>,
+    message_flags: Option<u64>,
     rl: State<'_, RateLimiter>,
     app: tauri::AppHandle,
 ) -> Result<serde_json::Value, String> {
@@ -1341,7 +1355,7 @@ pub async fn send_interaction(
         "nonce": format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()),
         "guild_id": guild_id,
         "channel_id": channel_id,
-        "message_flags": 0,
+        "message_flags": message_flags.unwrap_or(0),
         "message_id": message_id,
         "application_id": application_id,
         "session_id": session_id,

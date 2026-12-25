@@ -1,3 +1,5 @@
+import { useStickerStore } from "@/stores/stickerStore";
+import type { DiscordSticker } from "@/types";
 import { flushAppStore } from "@/lib/appStore";
 import { invoke } from "@tauri-apps/api/core";
 import { useMediaMemoryGuard } from "@/hooks/useMediaMemoryGuard";
@@ -50,9 +52,45 @@ interface GatewayDispatchData extends Partial<DiscordMessage>, Partial<DiscordMe
   ids?: string[];
   emoji?: Reaction["emoji"];
   user?: DiscordUser;
+  stickers?: DiscordSticker[];
   ringing?: string[];
   region?: string;
   voice_states?: Array<{ user_id: string; session_id?: string; channel_id?: string }>;
+}
+
+function syncIncomingDmCall(
+  accountId: string,
+  currentUserId: string | undefined,
+  data: GatewayDispatchData,
+) {
+  if (!data.channel_id || !Array.isArray(data.ringing)) return;
+
+  const ringing = data.ringing;
+  const voiceStates = Array.isArray(data.voice_states) ? data.voice_states : [];
+  const incomingCall = useVoiceStore.getState().incomingCall;
+  if (!shouldShowIncomingDmCall({ currentUserId, ringingUserIds: ringing })) {
+    if (incomingCall?.accountId === accountId && incomingCall.channelId === data.channel_id) {
+      useVoiceStore.getState().setIncomingCall(null);
+    }
+    return;
+  }
+
+  const dm = useDiscordStore.getState().cache.dms[accountId]?.find((item) => item.id === data.channel_id);
+  const callerIdFromVoice = voiceStates.find((state) => state.user_id !== currentUserId)?.user_id;
+  const callerUser = dm?.recipients?.find((user) => user.id === callerIdFromVoice)
+    ?? dm?.recipients?.find((user) => user.id !== currentUserId);
+  const callerId = callerIdFromVoice ?? callerUser?.id ?? "";
+
+  useVoiceStore.getState().setIncomingCall({
+    accountId,
+    channelId: data.channel_id,
+    callerId,
+    callerUser,
+    region: typeof data.region === "string" ? data.region : undefined,
+    timestamp: incomingCall?.accountId === accountId && incomingCall.channelId === data.channel_id
+      ? incomingCall.timestamp
+      : Date.now(),
+  });
 }
 
 export default function App() {
@@ -135,6 +173,7 @@ export default function App() {
       const { account_id, guild } = event.payload;
       if (guild) {
         useDiscordStore.getState().hydrateGuildFromGateway(account_id, guild);
+        if (guild.stickers) useStickerStore.getState().hydrate(account_id, guild.id, guild.stickers);
       }
       if (guild && guild.emojis && guild.emojis.length > 0) {
         useDiscordStore.getState().addGuildEmojis(account_id, guild.id, guild.emojis);
@@ -190,6 +229,9 @@ export default function App() {
         .accounts.find((account) => account.id === account_id)?.user_id;
 
       switch (eventType) {
+        case "GUILD_STICKERS_UPDATE":
+          if (data.guild_id && Array.isArray(data.stickers)) useStickerStore.getState().hydrate(account_id, data.guild_id, data.stickers);
+          break;
         case "MESSAGE_UPDATE":
           if (data.channel_id && data.id) {
             store.updateMessageFromGateway(account_id, data.channel_id, { ...data, id: data.id });
@@ -281,31 +323,13 @@ export default function App() {
           break;
         case "CALL_CREATE": {
           if (data.channel_id) {
-            const ringing = Array.isArray(data.ringing) ? (data.ringing as string[]) : [];
-            const dm = store.cache.dms[account_id]?.find((d) => d.id === data.channel_id);
-            const callerUser = dm?.recipients?.find((u) => u.id !== currentUserId) ?? dm?.recipients?.[0];
+            syncIncomingDmCall(account_id, currentUserId, data);
+            const ringing = Array.isArray(data.ringing) ? data.ringing : [];
             const voiceStates = Array.isArray(data.voice_states) ? data.voice_states : [];
-            const callerId = callerUser?.id ?? voiceStates.find((vs) => vs.user_id !== currentUserId)?.user_id ?? "";
             const activeCall = useVoiceStore.getState();
 
-            if (shouldShowIncomingDmCall({
-              currentUserId,
-              ringingUserIds: ringing,
-              activeCallChannelId: activeCall.channelId,
-              channelId: data.channel_id,
-            }) && callerId !== currentUserId) {
-              useVoiceStore.getState().setIncomingCall({
-                accountId: account_id,
-                channelId: data.channel_id,
-                callerId,
-                callerUser,
-                region: typeof data.region === "string" ? data.region : undefined,
-                timestamp: Date.now(),
-              });
-            }
-
             // Sincroniza estado da chamada ativa caso seja o canal atual
-            if (activeCall.channelId === data.channel_id) {
+            if (activeCall.accountId === account_id && activeCall.channelId === data.channel_id) {
               activeCall.handleCallUpdate(data.channel_id, voiceStates, ringing);
             }
           }
@@ -313,17 +337,12 @@ export default function App() {
         }
         case "CALL_UPDATE": {
           if (data.channel_id) {
-            const incoming = useVoiceStore.getState().incomingCall;
-            const ringing = Array.isArray(data.ringing) ? (data.ringing as string[]) : [];
-            if (incoming && incoming.channelId === data.channel_id) {
-              if (currentUserId && !ringing.includes(currentUserId)) {
-                useVoiceStore.getState().setIncomingCall(null);
-              }
-            }
+            syncIncomingDmCall(account_id, currentUserId, data);
+            const ringing = Array.isArray(data.ringing) ? data.ringing : [];
 
             // Sincroniza participantes e toque da chamada ativa
             const activeCall = useVoiceStore.getState();
-            if (activeCall.channelId === data.channel_id) {
+            if (activeCall.accountId === account_id && activeCall.channelId === data.channel_id) {
               const voiceStates = Array.isArray(data.voice_states) ? data.voice_states : [];
               activeCall.handleCallUpdate(data.channel_id, voiceStates, ringing);
             }
@@ -333,13 +352,13 @@ export default function App() {
         case "CALL_DELETE": {
           if (data.channel_id) {
             const incoming = useVoiceStore.getState().incomingCall;
-            if (incoming && incoming.channelId === data.channel_id) {
+            if (incoming?.accountId === account_id && incoming.channelId === data.channel_id) {
               useVoiceStore.getState().setIncomingCall(null);
             }
 
             // Encerra chamada ativa caso o outro lado tenha recusado ou desligado
             const activeCall = useVoiceStore.getState();
-            if (activeCall.channelId === data.channel_id) {
+            if (activeCall.accountId === account_id && activeCall.channelId === data.channel_id) {
               activeCall.handleCallDelete(data.channel_id);
             }
           }

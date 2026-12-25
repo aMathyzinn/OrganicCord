@@ -3,6 +3,7 @@ pub mod attachments;
 pub mod audio;
 pub mod auth_webview;
 pub mod discord;
+pub mod stickers;
 pub mod discord_rpc;
 pub mod games;
 pub mod presence;

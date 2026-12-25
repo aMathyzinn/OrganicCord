@@ -70,6 +70,7 @@ describe("voiceStore call lifecycle & ringing UX", () => {
       voiceParticipants: new Set<string>(),
       ringingUsers: new Set<string>(),
       incomingCall: null,
+      callDirection: null,
     });
   });
 

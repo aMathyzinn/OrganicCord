@@ -1,3 +1,4 @@
+import { messageSummary } from "@/lib/richMessages";
 import { useShallow } from "zustand/react/shallow";
 import React, { useState, useEffect } from "react";
 import * as Popover from "@radix-ui/react-popover";
@@ -211,7 +212,7 @@ export function InboxPopover() {
                         </div>
                       </div>
                       <div style={{ background: "var(--bg-secondary)", padding: 8, borderRadius: "var(--radius-sm)", fontSize: 14, color: "var(--text-normal)", overflowWrap: "break-word" }}>
-                         <DiscordText content={msg.content} />
+                         <DiscordText content={messageSummary(msg)} />
                       </div>
                     </div>
                   );

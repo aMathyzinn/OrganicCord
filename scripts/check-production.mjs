@@ -38,6 +38,7 @@ try {
   await page.goto("http://127.0.0.1:1432");
   await page.waitForTimeout(3000);
   const emojiLoadedOnStartup = requests.some((url) => /\/emoji-picker-/.test(url));
-  console.log(JSON.stringify({ pageErrors: errors, rendered: (await page.locator("#root").textContent()).length > 0, buttons: await page.getByRole("button").count(), emojiLoadedOnStartup }));
-  if (errors.length || emojiLoadedOnStartup || !(await page.locator("#root").textContent())?.length) process.exitCode = 1;
+  const stickerPlayerLoadedOnStartup = requests.some((url) => /\/sticker-player-/.test(url));
+  console.log(JSON.stringify({ pageErrors: errors, rendered: (await page.locator("#root").textContent()).length > 0, buttons: await page.getByRole("button").count(), emojiLoadedOnStartup, stickerPlayerLoadedOnStartup }));
+  if (errors.length || emojiLoadedOnStartup || stickerPlayerLoadedOnStartup || !(await page.locator("#root").textContent())?.length) process.exitCode = 1;
 } finally { await browser.close(); await new Promise((done) => server.close(done)); }

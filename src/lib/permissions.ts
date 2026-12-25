@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   READ_MESSAGE_HISTORY: 1n << 16n,
   CONNECT: 1n << 20n,
   SPEAK: 1n << 21n,
+  USE_EXTERNAL_STICKERS: 1n << 37n,
   SEND_MESSAGES_IN_THREADS: 1n << 38n,
 } as const;
 
@@ -17,6 +18,7 @@ export interface ChannelPermissions {
   canView: boolean;
   canSend: boolean;
   canAttach: boolean;
+  canUseExternalStickers: boolean;
   canReact: boolean;
   canConnect: boolean;
   isOwner: boolean;
@@ -33,6 +35,7 @@ const DENIED: ChannelPermissions = {
   canView: false,
   canSend: false,
   canAttach: false,
+  canUseExternalStickers: false,
   canReact: false,
   canConnect: false,
   isOwner: false,
@@ -43,6 +46,7 @@ const ALLOWED: ChannelPermissions = {
   canView: true,
   canSend: true,
   canAttach: true,
+  canUseExternalStickers: true,
   canReact: true,
   canConnect: true,
   isOwner: false,
@@ -143,6 +147,7 @@ export function getChannelPermissions(
   return {
     canView,
     canSend,
+    canUseExternalStickers: canSend && (permissions & PERMISSIONS.USE_EXTERNAL_STICKERS) !== 0n,
     canAttach: canSend && (permissions & PERMISSIONS.ATTACH_FILES) !== 0n,
     canReact: canView && (permissions & PERMISSIONS.ADD_REACTIONS) !== 0n,
     canConnect: canView && (permissions & PERMISSIONS.CONNECT) !== 0n,

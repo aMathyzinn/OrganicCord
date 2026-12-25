@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { Copy, Reply, Trash2, Pin, User, Edit } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Copy, Reply, Trash2, Pin, User, Edit, SmilePlus } from "lucide-react";
 import { toast } from "@/components/ui/Toast";
 import { useProfileStore } from "@/stores/profileStore";
 
@@ -16,7 +17,38 @@ interface MessageContextMenuProps {
   isPinned?: boolean;
   onPin?: () => void;
   onUnpin?: () => void;
+  onReact?: () => void;
   onClose: () => void;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Continue to the WebView-compatible fallback.
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  Object.assign(textarea.style, {
+    position: "fixed",
+    top: "0",
+    left: "0",
+    opacity: "0",
+  });
+  document.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 export function MessageContextMenu({
@@ -32,10 +64,23 @@ export function MessageContextMenu({
   isPinned,
   onPin,
   onUnpin,
+  onReact,
   onClose,
 }: MessageContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const { openProfile } = useProfileStore();
+  const [position, setPosition] = useState({ x, y });
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+
+    const bounds = menu.getBoundingClientRect();
+    setPosition({
+      x: Math.max(8, Math.min(x, window.innerWidth - bounds.width - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - bounds.height - 8)),
+    });
+  }, [x, y]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -59,25 +104,16 @@ export function MessageContextMenu({
   }, [onClose]);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(content);
-      toast.success("Mensagem copiada");
-    } catch {
-      // Fallback for environments without clipboard API
-      const textarea = document.createElement("textarea");
-      textarea.value = content;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
-      toast.success("Mensagem copiada");
-    }
+    const copied = await copyText(content);
+    if (copied) toast.success("Mensagem copiada");
+    else toast.error("Não foi possível copiar a mensagem");
     onClose();
   };
 
-  const handleCopyId = () => {
-    navigator.clipboard.writeText(messageId).catch(() => {});
-    toast.success("ID da mensagem copiado");
+  const handleCopyId = async () => {
+    const copied = await copyText(messageId);
+    if (copied) toast.success("ID da mensagem copiado");
+    else toast.error("Não foi possível copiar o ID da mensagem");
     onClose();
   };
 
@@ -111,24 +147,31 @@ export function MessageContextMenu({
     onClose();
   };
 
-  // Keep menu within viewport
+  const handleReact = () => {
+    onReact?.();
+    onClose();
+  };
+
   const menuStyle: React.CSSProperties = {
     position: "fixed",
-    top: Math.min(y, window.innerHeight - 280),
-    left: Math.min(x, window.innerWidth - 200),
-    zIndex: 9999,
+    top: position.y,
+    left: position.x,
+    zIndex: 10001,
     background: "var(--bg-float)",
     border: "1px solid var(--border-subtle)",
     borderRadius: "var(--radius-sm)",
     boxShadow: "var(--shadow-lg)",
     minWidth: 180,
+    maxWidth: "calc(100vw - 16px)",
+    maxHeight: "calc(100vh - 16px)",
+    overflowY: "auto",
     padding: "4px 0",
     userSelect: "none",
     animation: "fadeIn 80ms ease-out",
   };
 
-  return (
-    <div ref={menuRef} style={menuStyle}>
+  return createPortal(
+    <div ref={menuRef} role="menu" aria-label="Ações da mensagem" style={menuStyle}>
       <ContextMenuItem
         icon={<Reply size={14} />}
         label="Responder"
@@ -151,6 +194,13 @@ export function MessageContextMenu({
         label="Copiar ID da mensagem"
         onClick={handleCopyId}
       />
+      {onReact && (
+        <ContextMenuItem
+          icon={<SmilePlus size={14} />}
+          label="Adicionar reação"
+          onClick={handleReact}
+        />
+      )}
 
       {isOwn && onEdit && (
         <ContextMenuItem
@@ -179,7 +229,8 @@ export function MessageContextMenu({
           onClick={handleDelete}
         />
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -197,6 +248,7 @@ function ContextMenuItem({
   return (
     <button
       onClick={onClick}
+      role="menuitem"
       className={danger ? "hover-danger-bg" : "hover-bg-accent"}
       style={{
         width: "100%",

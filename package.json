@@ -38,6 +38,7 @@
     "date-fns": "^3.6.0",
     "emoji-picker-react": "^4.19.1",
     "immer": "^10.1.1",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^0.460.0",
     "lucide-static": "^1.21.0",
     "react": "^18.3.1",

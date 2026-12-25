@@ -4,13 +4,16 @@ import { useNavigationStore } from "@/stores/navigationStore";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { toast } from "@/components/ui/Toast";
 
-import type { DiscordActionRow, DiscordMessage, DiscordMessageComponent } from "@/types";
+import type { DiscordMessage, DiscordMessageComponent } from "@/types";
+import { MessageContent } from "./MessageContent";
+import { ComponentMedia, ComponentSpoiler } from "./ComponentMedia";
+import "./richMessages.css";
 import { useDiscordStore } from "@/stores/discordStore";
 import { useExternalLinkStore } from "@/stores/externalLinkStore";
 import { sendInteraction } from "@/lib/tauri";
 
 interface ComponentProps {
-  components: DiscordActionRow[];
+  components: DiscordMessageComponent[];
   message: DiscordMessage;
 }
 
@@ -19,17 +22,73 @@ export function MessageComponentsRenderer({ components, message }: ComponentProp
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-      {components.map((row, i) => (
-        row.type === 1 ? (
-          <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {row.components.map((comp, j) => (
-              <MessageComponentItem key={j} comp={comp} message={message} />
-            ))}
-          </div>
-        ) : null
-      ))}
+      {components.slice(0, 40).map((comp, index) => <ComponentNode key={`${comp.id ?? index}:${comp.type}`} comp={comp} message={message} depth={0} />)}
     </div>
   );
+}
+
+function ComponentNode({ comp, message, depth }: { comp: DiscordMessageComponent; message: DiscordMessage; depth: number }) {
+  if (depth > 12) return <span className="message-component-fallback">Conteúdo muito aninhado</span>;
+  const children = comp.components?.slice(0, 40).map((child, index) => (
+    <ComponentNode key={`${child.id ?? index}:${child.type}`} comp={child} message={message} depth={depth + 1} />
+  ));
+  switch (comp.type) {
+    case 1:
+      return <div className="message-component-row">{children}</div>;
+    case 2: case 3: case 5: case 6: case 7: case 8:
+      return <MessageComponentItem comp={comp} message={message} />;
+    case 9:
+      return (
+        <div className="message-component-section">
+          <div className="message-component-text">{children}</div>
+          {comp.accessory && <ComponentNode comp={comp.accessory} message={message} depth={depth + 1} />}
+        </div>
+      );
+    case 10:
+      return <div className="message-component-text"><MessageContent content={comp.content ?? ""} /></div>;
+    case 11:
+      return (
+        <ComponentSpoiler hidden={comp.spoiler}>
+          <ComponentMedia media={comp.media} message={message} description={comp.description} thumbnail />
+        </ComponentSpoiler>
+      );
+    case 12:
+      return (
+        <div className="message-component-gallery">
+          {comp.items?.slice(0, 10).map((item, index) => (
+            <ComponentSpoiler key={index} hidden={item.spoiler}>
+              <ComponentMedia media={item.media} message={message} description={item.description} />
+            </ComponentSpoiler>
+          ))}
+        </div>
+      );
+    case 13:
+      return (
+        <ComponentSpoiler hidden={comp.spoiler}>
+          <ComponentMedia media={comp.file} message={message} name={comp.name || comp.file?.url.split("/").pop()} file />
+        </ComponentSpoiler>
+      );
+    case 14:
+      return (
+        <div className="message-component-separator" style={{ paddingBlock: comp.spacing === 2 ? 12 : 4 }}>
+          {comp.divider !== false && <hr />}
+        </div>
+      );
+    case 17: {
+      const accent = comp.accent_color != null
+        ? `#${Math.max(0, Math.min(0xffffff, comp.accent_color)).toString(16).padStart(6, "0")}`
+        : undefined;
+      return (
+        <ComponentSpoiler hidden={comp.spoiler}>
+          <div className="message-component-container" style={accent ? { borderLeft: `4px solid ${accent}` } : undefined}>
+            {children}
+          </div>
+        </ComponentSpoiler>
+      );
+    }
+    default:
+      return <span className="message-component-fallback">Componente ainda não suportado (tipo {comp.type})</span>;
+  }
 }
 
 function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent; message: DiscordMessage }) {
@@ -38,6 +97,7 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
   if (comp.type === 2) {
     // Button
     const isLink = comp.style === 5;
+    const unavailable = comp.disabled || comp.style === 6;
     const isPrimary = comp.style === 1;
     const isSuccess = comp.style === 3;
     const isDanger = comp.style === 4;
@@ -49,11 +109,14 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
     let isInternalLink = false;
     let internalChannelId = "";
     if (isLink && comp.url) {
-      const match = comp.url.match(/discord\.com\/channels\/(\d+|@me)\/(\d+)/);
-      if (match) {
-        isInternalLink = true;
-        internalChannelId = match[2];
-      }
+      try {
+        const url = new URL(comp.url);
+        const match = url.pathname.match(/^\/channels\/(\d+|@me)\/(\d+)(?:\/|$)/);
+        if (url.protocol === "https:" && ["discord.com", "www.discord.com", "canary.discord.com", "ptb.discord.com"].includes(url.hostname) && match) {
+          isInternalLink = true;
+          internalChannelId = match[2];
+        }
+      } catch { /* Invalid links are handled by the existing external-link dialog. */ }
     }
 
     const content = (
@@ -64,15 +127,15 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
           display: "flex",
           alignItems: "center",
           gap: 6,
-          background: hovered && (!comp.disabled || isLink) ? hoverBg : baseBg,
+          background: hovered && !unavailable ? hoverBg : baseBg,
           color: "white",
           border: "none",
           borderRadius: "var(--radius-sm)",
           padding: "6px 16px",
           fontSize: 14,
           fontWeight: 500,
-          cursor: (isLink || !comp.disabled) ? "pointer" : "not-allowed",
-          opacity: comp.disabled && !isLink ? 0.5 : 1,
+          cursor: !unavailable ? "pointer" : "not-allowed",
+          opacity: unavailable ? 0.5 : 1,
           textDecoration: "none",
           fontFamily: "inherit",
           minHeight: 32,
@@ -88,8 +151,8 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
           } else if (!isLink) {
             e.preventDefault();
             const activeAccount = useNavigationStore.getState().activeAccountId;
-            const activeChannel = useNavigationStore.getState().activeChannelId;
-            const activeGuild = useNavigationStore.getState().activeGuildId;
+            const activeChannel = message.channel_id ?? useNavigationStore.getState().activeChannelId;
+            const activeGuild = message.guild_id ?? useNavigationStore.getState().activeGuildId;
             
             if (!activeAccount || !activeChannel) return;
             const sessionId = useDiscordStore.getState().cache.session_ids[activeAccount];
@@ -107,6 +170,8 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
                 sessionId,
                 comp.custom_id ?? "",
                 2, // component_type: button
+                undefined,
+                message.flags,
               );
               toast.success("Interação enviada com sucesso!");
             } catch (err: unknown) {
@@ -114,9 +179,9 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
             }
           }
         }}
-        disabled={comp.disabled && !isLink}
+        disabled={Boolean(unavailable)}
       >
-        {comp.emoji && (
+        {comp.emoji?.id ? (
           <img
             src={`https://cdn.discordapp.com/emojis/${comp.emoji.id}.${comp.emoji.animated ? "gif" : "webp"}?size=16`}
             alt={comp.emoji.name ?? "emoji"}
@@ -125,8 +190,9 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
               (e.target as HTMLImageElement).style.display = "none";
             }}
           />
-        )}
+        ) : comp.emoji?.name ? <span>{comp.emoji.name}</span> : null}
         {comp.label && <span>{comp.label}</span>}
+        {comp.style === 6 && <span>Ver produto no Discord</span>}
         {isLink && !isInternalLink && <ExternalLink size={14} style={{ opacity: 0.8 }} />}
       </button>
     );
@@ -174,7 +240,7 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
             style={{
               minWidth: 300,
               maxWidth: 400,
-              background: "var(--bg-float)",
+              background: "var(--bg-floating)",
               border: "1px solid var(--border-subtle)",
               borderRadius: "var(--radius-md)",
               padding: 6,
@@ -189,8 +255,8 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
                 key={i}
                 onSelect={async () => {
                   const activeAccount = useNavigationStore.getState().activeAccountId;
-                  const activeChannel = useNavigationStore.getState().activeChannelId;
-                  const activeGuild = useNavigationStore.getState().activeGuildId;
+                  const activeChannel = message.channel_id ?? useNavigationStore.getState().activeChannelId;
+                  const activeGuild = message.guild_id ?? useNavigationStore.getState().activeGuildId;
                   
                   if (!activeAccount || !activeChannel) return;
                   const sessionId = useDiscordStore.getState().cache.session_ids[activeAccount];
@@ -208,7 +274,8 @@ function MessageComponentItem({ comp, message }: { comp: DiscordMessageComponent
                       sessionId,
                       comp.custom_id ?? "",
                       comp.type, // usually 3 for String Select
-                      [opt.value]
+                      [opt.value],
+                      message.flags,
                     );
                     toast.success("Opção enviada com sucesso!");
                   } catch (err: unknown) {

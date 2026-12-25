@@ -25,7 +25,7 @@ export function DMArea({ channelId, accountId }: Props) {
   const { fetchMoreMessages, sendMessage, deleteMessage, fetchDMs } = useDiscordStore(useShallow((s) => ({ fetchMoreMessages: s.fetchMoreMessages, sendMessage: s.sendMessage, deleteMessage: s.deleteMessage, fetchDMs: s.fetchDMs })));
   const { messages, isLoading } = useChannelMessages(accountId, channelId);
   const { accounts } = useAccountStore(useShallow((s) => ({ accounts: s.accounts })));
-  const { joinCall, leaveCall, isConnecting, isConnected, channelId: voiceChannelId } = useVoiceStore(useShallow((s) => ({ joinCall: s.joinCall, leaveCall: s.leaveCall, isConnecting: s.isConnecting, isConnected: s.isConnected, channelId: s.channelId })));
+  const { joinCall, leaveCall, acceptIncomingCall, incomingCall, isConnecting, isConnected, channelId: voiceChannelId } = useVoiceStore(useShallow((s) => ({ joinCall: s.joinCall, leaveCall: s.leaveCall, acceptIncomingCall: s.acceptIncomingCall, incomingCall: s.incomingCall, isConnecting: s.isConnecting, isConnected: s.isConnected, channelId: s.channelId })));
   const [replyingTo, setReplyingTo] = useState<DiscordMessage | null>(null);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -38,6 +38,7 @@ export function DMArea({ channelId, accountId }: Props) {
   const dm = dms.find((d) => d.id === channelId);
   const recipient = dm?.recipients?.[0];
   const targetName = recipient?.global_name || recipient?.username || "DM";
+  const hasIncomingCall = incomingCall?.accountId === accountId && incomingCall.channelId === channelId;
 
 
   const handleDragEnter = (e: React.DragEvent) => {
@@ -89,7 +90,7 @@ export function DMArea({ channelId, accountId }: Props) {
     setPendingAttachment(null);
   }, [channelId, accountId, fetchDMs]);
 
-  const handleSend = useCallback(async (content: string, attachment?: AttachmentData) => {
+  const handleSend = useCallback(async (content: string, attachment?: AttachmentData, stickerIds?: string[]) => {
     if (!accountId || !channelId) return;
     const finalAttachment = attachment ?? pendingAttachment;
     try {
@@ -104,7 +105,8 @@ export function DMArea({ channelId, accountId }: Props) {
             replyingTo?.id,
             finalAttachment.file.name,
             undefined,
-            data
+            data,
+            stickerIds
           );
         } else if (finalAttachment.type === "handle") {
           await useDiscordStore.getState().sendMessageWithAttachment(
@@ -114,16 +116,19 @@ export function DMArea({ channelId, accountId }: Props) {
             replyingTo?.id,
             finalAttachment.name,
             finalAttachment.handle,
-            undefined
+            undefined,
+            stickerIds
           );
         }
       } else {
-        await sendMessage(accountId, channelId, content, replyingTo?.id);
+        await sendMessage(accountId, channelId, content, replyingTo?.id, stickerIds);
       }
       setReplyingTo(null);
       setPendingAttachment(null);
     } catch (e) {
       console.error("Failed to send message:", e);
+      toast.error("Não foi possível enviar a mensagem. Tente novamente.");
+      throw e;
     }
   }, [accountId, channelId, replyingTo, sendMessage, pendingAttachment]);
 
@@ -172,14 +177,17 @@ export function DMArea({ channelId, accountId }: Props) {
         <div style={{ display: "flex", alignItems: "center", gap: 16, color: "var(--interactive-normal)" }}>
           <button
             onClick={() => {
-              if (isConnected || isConnecting) {
+              if (hasIncomingCall) {
+                void acceptIncomingCall();
+              } else if (isConnected || isConnecting) {
                 leaveCall();
               } else {
                 joinCall(accountId, null, channelId);
               }
             }}
-            disabled={isConnecting}
-            title={isConnected ? "Desligar chamada" : "Iniciar chamada de voz"}
+            disabled={isConnecting && !hasIncomingCall}
+            title={hasIncomingCall ? "Atender chamada" : isConnected ? "Desligar chamada" : "Iniciar chamada de voz"}
+            aria-label={hasIncomingCall ? "Atender chamada" : isConnected ? "Desligar chamada" : "Iniciar chamada de voz"}
             className="header-icon-button"
             style={{
               background: "transparent",
@@ -188,13 +196,13 @@ export function DMArea({ channelId, accountId }: Props) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              color: isConnected ? "var(--status-online)" : "inherit",
-              opacity: isConnecting ? 0.5 : 1,
+              color: hasIncomingCall || isConnected ? "var(--status-online)" : "inherit",
+              opacity: isConnecting && !hasIncomingCall ? 0.5 : 1,
               padding: 0,
               transition: "color 0.2s",
             }}
           >
-            <Phone size={24} strokeWidth={2} fill={isConnected ? "currentColor" : "none"} />
+            <Phone size={24} strokeWidth={2} fill={isConnected && !hasIncomingCall ? "currentColor" : "none"} />
           </button>
 
           <button

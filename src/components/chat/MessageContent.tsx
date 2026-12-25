@@ -100,7 +100,7 @@ function renderNode(
     case "header": {
       const fontSize = node.level === 1 ? "1.5em" : node.level === 2 ? "1.25em" : "1.1em";
       return (
-        <div key={key} style={{ fontWeight: 700, fontSize, margin: "8px 0 4px", color: "var(--text-normal)" }}>
+        <div key={key} role="heading" aria-level={node.level} style={{ fontWeight: 700, fontSize, margin: "8px 0 4px", color: "var(--text-normal)" }}>
           {ch(node.children)}
         </div>
       );

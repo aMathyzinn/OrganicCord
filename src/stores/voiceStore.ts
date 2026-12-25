@@ -21,6 +21,7 @@ export interface IncomingCall {
 }
 
 type OutputStatus = "idle" | "switching" | "ready" | "error";
+type CallDirection = "incoming" | "outgoing" | null;
 type ScreenShareStatus =
   | "idle"
   | "allocating"
@@ -60,6 +61,7 @@ interface VoiceState {
   voiceParticipants: Set<string>;
   ringingUsers: Set<string>;
   incomingCall: IncomingCall | null;
+  callDirection: CallDirection;
   screenShareStatus: ScreenShareStatus;
   screenShareStage: string | null;
   screenShareAttemptId: string | null;
@@ -161,6 +163,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   voiceParticipants: new Set<string>(),
   ringingUsers: new Set<string>(),
   incomingCall: null,
+  callDirection: null,
   screenShareStatus: "idle",
   screenShareStage: null,
   screenShareAttemptId: null,
@@ -213,7 +216,13 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
 
   setIncomingCall: (incomingCall) => {
     if (incomingCall) {
-      soundService.playIncomingRing();
+      const previous = get().incomingCall;
+      const isSameCall = previous?.accountId === incomingCall.accountId
+        && previous.channelId === incomingCall.channelId;
+      if (!isSameCall) {
+        soundService.stopIncomingRing();
+        soundService.playIncomingRing();
+      }
     } else {
       soundService.stopIncomingRing();
     }
@@ -223,9 +232,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   acceptIncomingCall: async () => {
     const { incomingCall, joinCall } = get();
     if (!incomingCall) return;
-    soundService.stopIncomingRing();
     const { accountId, channelId, callerId } = incomingCall;
-    set({ incomingCall: null });
     await joinCall(accountId, null, channelId, {
       isAnswering: true,
       initialParticipants: callerId ? [callerId] : [],
@@ -411,11 +418,43 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       return;
     }
 
-    const isAnswering = options?.isAnswering ?? false;
-    const initialParticipants = options?.initialParticipants ?? [];
+    const current = get();
+    const isDmCall = guildId == null;
+    const pendingIncomingCall = isDmCall
+      && current.incomingCall?.accountId === accountId
+      && current.incomingCall.channelId === channelId
+      ? current.incomingCall
+      : null;
+    const isAnswering = options?.isAnswering ?? Boolean(pendingIncomingCall);
+    const initialParticipants = options?.initialParticipants
+      ?? (pendingIncomingCall?.callerId ? [pendingIncomingCall.callerId] : []);
     const initialSet = new Set<string>([userId, ...initialParticipants]);
 
-    const current = get();
+    if (
+      isAnswering
+      && current.accountId === accountId
+      && current.channelId === channelId
+      && (current.isConnecting || current.isConnected)
+    ) {
+      const participants = new Set(current.voiceParticipants);
+      for (const participantId of initialParticipants) participants.add(participantId);
+      const ringingUsers = new Set(current.ringingUsers);
+      ringingUsers.delete(userId);
+      soundService.stopIncomingRing();
+      soundService.stopOutgoingRing();
+      set({
+        incomingCall: null,
+        callDirection: "incoming",
+        voiceParticipants: participants,
+        ringingUsers,
+      });
+      return;
+    }
+
+    if (isAnswering) {
+      soundService.stopIncomingRing();
+      soundService.stopOutgoingRing();
+    }
     set({
       isConnecting: true,
       isConnected: false,
@@ -425,6 +464,8 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       accountId,
       guildId,
       channelId,
+      incomingCall: pendingIncomingCall ? null : current.incomingCall,
+      callDirection: isDmCall ? (isAnswering ? "incoming" : "outgoing") : null,
       endpoint: null,
       ping: null,
       pingHistory: [],
@@ -470,9 +511,25 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         connectionStage: "Aguardando alocação do servidor de voz...",
       });
 
-      if (!guildId && !isAnswering) {
+      const hasAcceptedIncomingCall = () => {
+        const state = get();
+        return state.accountId === accountId
+          && state.channelId === channelId
+          && state.callDirection === "incoming";
+      };
+
+      if (isDmCall && !isAnswering && !hasAcceptedIncomingCall()) {
         soundService.playOutgoingRing();
-        await invoke("start_dm_call", { accountId, channelId });
+        try {
+          await invoke("start_dm_call", { accountId, channelId });
+        } catch (error) {
+          if (!hasAcceptedIncomingCall()) throw error;
+          console.warn("A chamada recebida substituiu o toque de saída:", error);
+        }
+
+        if (hasAcceptedIncomingCall()) {
+          soundService.stopOutgoingRing();
+        }
       }
 
       await invoke("gateway_join_voice", {
@@ -490,6 +547,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
         isConnected: false,
         isEncrypted: false,
         attemptId: null,
+        callDirection: null,
         connectionStage: String(error),
       });
     }
@@ -524,6 +582,7 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
       accountId: null,
       channelId: null,
       guildId: null,
+      callDirection: null,
       endpoint: null,
       ping: null,
       pingHistory: [],
@@ -632,6 +691,9 @@ if (typeof window !== "undefined") {
       isConnecting: payload.status === "connecting",
       isConnected: nowConnected,
       isEncrypted: payload.encrypted,
+      callDirection: payload.status === "error" || payload.status === "disconnected"
+        ? null
+        : current.callDirection,
       connectionStage: payload.stage,
       endpoint: payload.endpoint ?? current.endpoint,
     });

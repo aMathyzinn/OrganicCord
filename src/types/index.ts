@@ -60,6 +60,7 @@ export interface DiscordChannel {
 export type DiscordGatewayGuild = Partial<DiscordGuild> & {
   id: string;
   emojis?: DiscordEmoji[];
+  stickers?: DiscordSticker[];
   roles?: DiscordRole[];
   members?: DiscordMember[];
   channels?: DiscordChannel[];
@@ -243,7 +244,9 @@ export interface DiscordMessage {
     ended_timestamp?: string | null;
   };
   poll?: DiscordPoll;
-  components?: DiscordActionRow[];
+  components?: DiscordMessageComponent[];
+  sticker_items?: DiscordStickerItem[];
+  stickers?: DiscordSticker[];
   application_id?: string;
   hit?: boolean;
   flags?: number;
@@ -299,6 +302,23 @@ export interface DiscordSelectOption {
 
 export interface DiscordMessageComponent {
   type: number;
+  id?: number;
+  components?: DiscordMessageComponent[];
+  accessory?: DiscordMessageComponent;
+  content?: string;
+  accent_color?: number | null;
+  spoiler?: boolean;
+  divider?: boolean;
+  spacing?: number;
+  media?: DiscordComponentMedia;
+  file?: DiscordComponentMedia;
+  items?: { media: DiscordComponentMedia; description?: string; spoiler?: boolean }[];
+  description?: string;
+  name?: string;
+  size?: number;
+  min_values?: number;
+  max_values?: number;
+  sku_id?: string;
   style?: number;
   label?: string;
   emoji?: DiscordComponentEmoji;
@@ -309,9 +329,39 @@ export interface DiscordMessageComponent {
   options?: DiscordSelectOption[];
 }
 
-export interface DiscordActionRow {
+export interface DiscordActionRow extends DiscordMessageComponent {
   type: 1;
   components: DiscordMessageComponent[];
+}
+
+export interface DiscordComponentMedia {
+  url: string;
+  proxy_url?: string;
+  attachment_id?: string;
+  content_type?: string;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface DiscordStickerItem {
+  id: string;
+  name: string;
+  format_type: number;
+}
+
+export interface DiscordSticker extends DiscordStickerItem {
+  type: number;
+  description?: string | null;
+  tags?: string;
+  guild_id?: string;
+  pack_id?: string;
+  available?: boolean;
+}
+
+export interface DiscordStickerPack {
+  id: string;
+  name: string;
+  stickers: DiscordSticker[];
 }
 
 export interface DiscordDM {

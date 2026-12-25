@@ -1,3 +1,4 @@
+import { messageSummary } from "./richMessages";
 import { isPermissionGranted, requestPermission, sendNotification, onAction } from "@tauri-apps/plugin-notification";
 import { invoke } from "@tauri-apps/api/core";
 import { useDiscordStore } from "@/stores/discordStore";
@@ -97,12 +98,12 @@ export function triggerDesktopNotification(account_id: string, message: DiscordM
   }
 
   // Formatação do conteúdo da mensagem
-  let rawContent = message.content || "";
+  let rawContent = messageSummary(message);
   // Limpa tags internas de emoji do discord: <:nome:id> -> :nome:
   rawContent = rawContent.replace(/<a?:([a-zA-Z0-9_]+):[0-9]+>/g, ":$1:");
 
   let body = rawContent.trim();
-  if (!body && message.attachments?.length) {
+  if (body === "[Anexo]" && message.attachments?.length) {
     const isImage = message.attachments.some((attachment) => attachment.content_type?.startsWith("image/"));
     body = isImage ? "[Imagem enviada]" : "[Arquivo enviado]";
   } else if (!body) {

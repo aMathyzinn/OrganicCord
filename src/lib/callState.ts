@@ -1,23 +1,15 @@
 interface IncomingDmCallDecision {
   currentUserId: string | null | undefined;
   ringingUserIds: readonly string[];
-  activeCallChannelId: string | null;
-  channelId: string;
 }
 
 /**
- * A DM recipient is not proof that they initiated a call. Discord marks the
- * receiving account in `ringing`; outgoing calls can contain the same recipient.
+ * Discord marks the receiving account in `ringing`. The active UI channel is
+ * not a reliable direction signal: the user may already be connecting to this DM.
  */
 export function shouldShowIncomingDmCall({
   currentUserId,
   ringingUserIds,
-  activeCallChannelId,
-  channelId,
 }: IncomingDmCallDecision): boolean {
-  return Boolean(
-    currentUserId
-      && ringingUserIds.includes(currentUserId)
-      && activeCallChannelId !== channelId,
-  );
+  return Boolean(currentUserId && ringingUserIds.includes(currentUserId));
 }

@@ -29,6 +29,12 @@ export default defineConfig(async () => ({
         codeSplitting: {
           groups: [
             {
+              name: "sticker-player",
+              test: /node_modules[\\/](lottie-web)[\\/]/,
+              includeDependenciesRecursively: false,
+              priority: 25,
+            },
+            {
               name: "emoji-picker",
               test: /node_modules[\\/](emoji-picker-react)[\\/]/,
               includeDependenciesRecursively: false,

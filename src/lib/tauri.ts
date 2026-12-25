@@ -128,8 +128,9 @@ export const sendMessage = (
   accountId: string,
   channelId: string,
   content: string,
-  replyTo?: string
-) => invoke<DiscordMessage>("send_message", { accountId, channelId, content, replyTo });
+  replyTo?: string,
+  stickerIds?: string[]
+) => invoke<DiscordMessage>("send_message", { accountId, channelId, content, replyTo, stickerIds });
 
 export const editMessage = (
   accountId: string,
@@ -160,7 +161,8 @@ export const sendInteraction = (
   sessionId: string,
   customId: string,
   componentType: number,
-  values?: string[]
+  values?: string[],
+  messageFlags?: number
 ) => invoke<void>("send_interaction", { 
   accountId, 
   applicationId, 
@@ -170,7 +172,8 @@ export const sendInteraction = (
   sessionId, 
   customId, 
   componentType, 
-  values 
+  values,
+  messageFlags
 });
 
 export const addReaction = (
@@ -194,13 +197,14 @@ export const sendMessageWithAttachment = (
   replyTo: string | undefined,
   fileName: string,
   fileHandle?: string,
-  fileData?: Uint8Array
+  fileData?: Uint8Array,
+  stickerIds?: string[]
 ) => fileData
   ? invoke<DiscordMessage>("send_attachment_bytes", fileData, { headers: {
-      "x-organic-metadata": encodeURIComponent(JSON.stringify({ accountId, channelId, content, replyTo: replyTo ?? null, fileName })),
+      "x-organic-metadata": encodeURIComponent(JSON.stringify({ accountId, channelId, content, replyTo: replyTo ?? null, fileName, stickerIds })),
     } })
   : invoke<DiscordMessage>("send_message_with_attachment", {
-      accountId, channelId, content, replyTo, fileName, fileHandle: fileHandle ?? null, fileData: null,
+      accountId, channelId, content, replyTo, fileName, fileHandle: fileHandle ?? null, fileData: null, stickerIds,
     });
 
 export interface SelectedAttachment {
@@ -397,3 +401,10 @@ export const discordRpcTest = () =>
 
 export const startQrLogin = () => invoke<void>("start_qr_login");
 export const cancelQrLogin = () => invoke<void>("cancel_qr_login");
+
+export const getGuildStickers = (accountId: string, guildId: string) =>
+  invoke<import("@/types").DiscordSticker[]>("get_guild_stickers", { accountId, guildId });
+export const getStickerPacks = (accountId: string) =>
+  invoke<{ sticker_packs: import("@/types").DiscordStickerPack[] }>("get_sticker_packs", { accountId });
+export const getStickerAnimation = (stickerId: string) =>
+  invoke<Record<string, unknown>>("get_sticker_animation", { stickerId });

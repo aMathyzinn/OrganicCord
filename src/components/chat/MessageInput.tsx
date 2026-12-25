@@ -1,3 +1,8 @@
+import { useAccountStore } from "@/stores/accountStore";
+import { StickerPicker } from "./StickerPicker";
+import { StickerImage } from "./StickerRenderer";
+import { messageSummary } from "@/lib/richMessages";
+import type { DiscordSticker } from "@/types";
 import { useMediaMemoryGuard } from "@/hooks/useMediaMemoryGuard";
 import { useShallow } from "zustand/react/shallow";
 import { lazy, Suspense, useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent } from "react";
@@ -31,10 +36,11 @@ interface Props {
   channelId: string;
   replyingTo: DiscordMessage | null;
   onCancelReply: () => void;
-  onSend: (content: string, attachment?: AttachmentData) => Promise<void>;
+  onSend: (content: string, attachment?: AttachmentData, stickerIds?: string[]) => Promise<void>;
   accountColor?: string;
   externalAttachment?: AttachmentData | null;
   canAttach?: boolean;
+  canUseExternalStickers?: boolean;
 }
 
 // ─── Helpers de Emoji Customizado ─────────────────────────────────────────────
@@ -143,11 +149,14 @@ export function MessageInput({
   accountColor = "var(--brand-500)",
   externalAttachment,
   canAttach = true,
+  canUseExternalStickers = true,
 }: Props) {
   const [isEmpty, setIsEmpty] = useState(true);
   const [sending, setSending] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [attachment, setAttachment] = useState<AttachmentData | null>(null);
+  const [selectedSticker, setSelectedSticker] = useState<DiscordSticker | null>(null);
+  const draftGeneration = useRef(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [emojiQuery, setEmojiQuery] = useState("");
   const [emojiSelection, setEmojiSelection] = useState(0);
@@ -160,6 +169,8 @@ export function MessageInput({
   }, [externalAttachment]);
 
   const { activeAccountId, activeGuildId } = useNavigationStore(useShallow((s) => ({ activeAccountId: s.activeAccountId, activeGuildId: s.activeGuildId })));
+  const premiumType = useAccountStore((state) => state.accounts.find((account) => account.id === activeAccountId)?.premium_type);
+  useEffect(() => { draftGeneration.current += 1; setSelectedSticker(null); setSending(false); }, [channelId, activeAccountId]);
   const guildEmojisRaw = useDiscordStore((s) => activeAccountId ? s.cache.guildEmojis[activeAccountId] : null);
   const emojiMatches = useMemo(() => listCustomEmojiMatches(emojiQuery, guildEmojisRaw, activeGuildId), [emojiQuery, guildEmojisRaw, activeGuildId]);
 
@@ -460,11 +471,14 @@ export function MessageInput({
       guildEmojisRaw,
       activeGuildId,
     ).trim();
-    if ((!rawContent && !attachment) || sending) return;
+    if ((!rawContent && !attachment && !selectedSticker) || sending) return;
 
+    const generation = draftGeneration.current;
     setSending(true);
     try {
-      await onSend(rawContent, attachment || undefined);
+      await onSend(rawContent, attachment || undefined, selectedSticker ? [selectedSticker.id] : undefined);
+      if (draftGeneration.current !== generation) return;
+      setSelectedSticker(null);
       if (editorRef.current) {
         editorRef.current.innerHTML = "";
         setIsEmpty(true);
@@ -473,13 +487,13 @@ export function MessageInput({
     } catch {
       // Erro já tratado no discordStore (mensagem do Clyde) — não limpa o campo
     } finally {
-      setSending(false);
+      if (draftGeneration.current === generation) setSending(false);
       setUploadProgress(null);
       setTimeout(() => {
         editorRef.current?.focus();
       }, 0);
     }
-  }, [attachment, sending, onSend, guildEmojisRaw, activeGuildId]);
+  }, [attachment, selectedSticker, sending, onSend, guildEmojisRaw, activeGuildId]);
 
   const lastTypingRef = useRef<number>(0);
 
@@ -584,6 +598,10 @@ export function MessageInput({
       }}
     >
       {/* Reply preview */}
+      {selectedSticker && <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 10, background: "var(--bg-secondary)", borderRadius: "var(--radius-sm)" }}>
+        <StickerImage sticker={selectedSticker} preview /><span>{selectedSticker.name}</span>
+        <button type="button" aria-label="Remover sticker" disabled={sending} onClick={() => setSelectedSticker(null)} style={{ background: "transparent", border: 0, color: "var(--text-normal)", cursor: "pointer" }}><X size={18} /></button>
+      </div>}
       {replyingTo && (
         <div
           style={{
@@ -616,7 +634,7 @@ export function MessageInput({
                 opacity: 0.7,
               }}
             >
-              {replyingTo.content.slice(0, 80) || "[anexo]"}
+              {messageSummary(replyingTo).slice(0, 80)}
             </span>
           </div>
           <button
@@ -1009,23 +1027,25 @@ export function MessageInput({
                 </Popover.Portal>
               </Popover.Root>
 
+              {activeAccountId && <StickerPicker accountId={activeAccountId} guildId={activeGuildId} premiumType={premiumType} canUseExternal={canUseExternalStickers} disabled={sending} onSelect={setSelectedSticker} />}
               {/* Botão enviar */}
               <button
                 onClick={handleSend}
-                disabled={isEmpty && !attachment || sending}
+                aria-label="Enviar mensagem"
+                disabled={(isEmpty && !attachment && !selectedSticker) || sending}
                 style={{
-                  background: (!isEmpty || attachment) && !sending ? accountColor : "transparent",
+                  background: (!isEmpty || attachment || selectedSticker) && !sending ? accountColor : "transparent",
                   border: "none",
                   borderRadius: "var(--radius-sm)",
                   width: 32,
                   height: 32,
-                  cursor: (!isEmpty || attachment) && !sending ? "pointer" : "default",
+                  cursor: (!isEmpty || attachment || selectedSticker) && !sending ? "pointer" : "default",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   flexShrink: 0,
                   transition: "background 150ms, opacity 150ms",
-                  opacity: (!isEmpty || attachment) && !sending ? 1 : 0.3,
+                  opacity: (!isEmpty || attachment || selectedSticker) && !sending ? 1 : 0.3,
                 }}
               >
                 <SendIcon />

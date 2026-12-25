@@ -8,8 +8,6 @@ describe("shouldShowIncomingDmCall", () => {
     expect(shouldShowIncomingDmCall({
       currentUserId: "user-local",
       ringingUserIds: ["user-local"],
-      activeCallChannelId: null,
-      channelId,
     })).toBe(true);
   });
 
@@ -17,17 +15,16 @@ describe("shouldShowIncomingDmCall", () => {
     expect(shouldShowIncomingDmCall({
       currentUserId: "user-local",
       ringingUserIds: ["user-remote"],
-      activeCallChannelId: channelId,
-      channelId,
     })).toBe(false);
   });
 
-  it("does not show an incoming prompt over an active call in the same DM", () => {
-    expect(shouldShowIncomingDmCall({
+  it("still shows an incoming prompt when the same DM is already active", () => {
+    const activeDmCall = {
       currentUserId: "user-local",
       ringingUserIds: ["user-local"],
       activeCallChannelId: channelId,
       channelId,
-    })).toBe(false);
+    };
+    expect(shouldShowIncomingDmCall(activeDmCall)).toBe(true);
   });
 });
